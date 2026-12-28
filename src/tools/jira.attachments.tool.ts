@@ -19,7 +19,11 @@ async function handleAddJiraAttachment(args: AddJiraAttachmentArgsType) {
 			structuredContent: result,
 		};
 	} catch (error) {
-		return { ...formatErrorForMcpTool(error), isError: true as const };
+		// structuredContent would be validated against the outputSchema.
+		return {
+			...formatErrorForMcpTool(error),
+			structuredContent: undefined,
+		};
 	}
 }
 
