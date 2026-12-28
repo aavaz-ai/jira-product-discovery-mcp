@@ -61,8 +61,14 @@ export function createAuthMissingError(
 export function createAuthInvalidError(
 	message: string = 'Authentication credentials are invalid',
 	originalError?: unknown,
+	statusCode: number = 401,
 ): McpError {
-	return new McpError(message, ErrorType.AUTH_INVALID, 401, originalError);
+	return new McpError(
+		message,
+		ErrorType.AUTH_INVALID,
+		statusCode,
+		originalError,
+	);
 }
 
 /**
@@ -149,10 +155,27 @@ export function getDeepOriginalError(error: unknown): unknown {
 }
 
 /**
+ * The HTTP status of the deepest McpError in the chain. Controllers re-wrap
+ * errors and may assign a default status, so the innermost one is what the
+ * provider actually answered. Undefined when no provider status exists.
+ */
+function getProviderStatus(error: McpError): number | undefined {
+	let current: unknown = error;
+	let status: number | undefined;
+	for (let depth = 0; depth < 10 && current instanceof McpError; depth++) {
+		status = current.statusCode;
+		current = current.originalError;
+	}
+	return status;
+}
+
+/**
  * Format error for MCP tool response with vendor detail for AI.
  */
 export function formatErrorForMcpTool(error: unknown): {
 	content: Array<{ type: 'text'; text: string }>;
+	isError: true;
+	structuredContent?: { status: number; errorType: ErrorType };
 	metadata: {
 		errorType: ErrorType;
 		statusCode?: number;
@@ -195,8 +218,22 @@ export function formatErrorForMcpTool(error: unknown): {
 		}
 	}
 
+	// MCP clients treat a result without isError as a success, so every failure
+	// must set it. The status is repeated as a JSON text block for clients and
+	// tools (those with an outputSchema) that cannot take structuredContent.
+	const status = getProviderStatus(mcpError);
+	const failure =
+		status === undefined ? undefined : { status, errorType: mcpError.type };
+
 	return {
-		content: [{ type: 'text' as const, text: detailedMessage }],
+		content: [
+			{ type: 'text' as const, text: detailedMessage },
+			...(failure
+				? [{ type: 'text' as const, text: JSON.stringify(failure) }]
+				: []),
+		],
+		isError: true,
+		...(failure && { structuredContent: failure }),
 		metadata: {
 			errorType: mcpError.type,
 			statusCode: mcpError.statusCode,

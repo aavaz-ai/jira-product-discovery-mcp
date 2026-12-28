@@ -29,7 +29,11 @@ async function toolResult<T>(operation: () => Promise<T>) {
 			structuredContent: result,
 		};
 	} catch (error) {
-		return { ...formatErrorForMcpTool(error), isError: true as const };
+		// structuredContent would be validated against the outputSchema.
+		return {
+			...formatErrorForMcpTool(error),
+			structuredContent: undefined,
+		};
 	}
 }
 

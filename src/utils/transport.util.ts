@@ -51,9 +51,16 @@ async function resolveCloudId(bearer: string): Promise<string> {
 		},
 	);
 	if (!response.ok) {
-		throw createAuthInvalidError(
-			`Failed to resolve Atlassian cloudId (accessible-resources ${response.status}). The OAuth token may be invalid or missing required scopes.`,
-		);
+		const message = `Failed to resolve Atlassian cloudId (accessible-resources ${response.status}).`;
+		// Only 401/403 are credential problems; a 429 or 5xx must stay retryable.
+		if (response.status === 401 || response.status === 403) {
+			throw createAuthInvalidError(
+				`${message} The OAuth token may be invalid or missing required scopes.`,
+				undefined,
+				response.status,
+			);
+		}
+		throw createApiError(message, response.status);
 	}
 	const resources = (await response.json()) as Array<{ id: string }>;
 	if (
@@ -307,6 +314,7 @@ export async function fetchAtlassian<T>(
 				throw createAuthInvalidError(
 					`Insufficient permissions. Jira API: ${errorMessage}`,
 					parsedError || errorText,
+					403,
 				);
 			} else if (response.status === 404) {
 				throw createNotFoundError(
